@@ -17,6 +17,7 @@ DEFAULT_SYMBOL_COLUMN = "Sym"
 DEFAULT_COMPANY_COLUMN = "Company"
 DEFAULT_QUANTITY_COLUMN = "Qty"
 DEFAULT_PRICE_COLUMN = "B P"
+DEFAULT_DIVIDEND_COLUMN = "Div Mnth"
 
 
 def parse_args():
@@ -62,6 +63,15 @@ def parse_args():
     )
 
     parser.add_argument(
+        "--dividend-column",
+        default=DEFAULT_DIVIDEND_COLUMN,
+        help=(
+            "Column name containing dividend months, such as \"Monthly 12\" or "
+            f"\"3/6/9/12, 20\". Default: {DEFAULT_DIVIDEND_COLUMN}"
+        ),
+    )
+
+    parser.add_argument(
         "--commit",
         action="store_true",
         help="Actually import holdings into the database.",
@@ -91,6 +101,7 @@ def main():
         company=args.company_column,
         quantity=args.quantity_column,
         price=args.price_column,
+        dividend_months=args.dividend_column,
     )
 
     result = dry_run_import(
@@ -110,6 +121,7 @@ def main():
     print(f"Company:  {args.company_column}")
     print(f"Quantity: {args.quantity_column}")
     print(f"Price:    {args.price_column}")
+    print(f"Dividend: {args.dividend_column}")
 
     print("\n=== SECURITIES ===")
     pprint(result.would_create_securities)
@@ -160,6 +172,13 @@ def main():
 
         print("\n=== DATABASE IMPORT RESULT ===")
         pprint(import_result)
+
+        if import_result["changed_holdings"]:
+            print(
+                "\nThe holdings listed under changed_holdings differ from the "
+                "spreadsheet and were not updated. Record the purchases or "
+                "sales that explain the difference."
+            )
 
     finally:
         db.close()

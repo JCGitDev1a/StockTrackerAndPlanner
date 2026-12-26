@@ -69,3 +69,13 @@ cd frontend
 npm install recharts
 cd ..
 ```
+
+### Backend tests
+
+The tests use an in-memory database, so nothing else needs to be running.
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+pytest
+```

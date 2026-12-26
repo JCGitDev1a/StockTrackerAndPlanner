@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -46,13 +47,55 @@ def load_spreadsheet(
     if suffix == ".csv":
         return pd.read_csv(path)
 
-    engine = _detect_engine(path)
+    with pd.ExcelFile(path, engine=_detect_engine(path)) as workbook:
+        if sheet_name is None:
+            if len(workbook.sheet_names) > 1:
+                raise ValueError(
+                    "Choose a sheet to import: "
+                    + ", ".join(str(name) for name in workbook.sheet_names)
+                )
 
-    return pd.read_excel(
-        path,
-        sheet_name=sheet_name,
-        engine=engine,
-    )
+            sheet_name = workbook.sheet_names[0]
+
+        return pd.read_excel(workbook, sheet_name=sheet_name)
+
+
+def parse_dividend_frequency(value: object) -> str | None:
+    """Read a payment schedule such as "Monthly 12" or "3/6/9/12, 20"."""
+    if value is None or pd.isna(value):
+        return None
+
+    text = str(value).strip().lower()
+
+    if text.startswith("monthly"):
+        return "monthly"
+
+    # The months come first, separated by slashes, then the day of the month.
+    months = re.match(r"\d+(?:\s*/\s*\d+)+", text)
+
+    if months is None:
+        return None
+
+    return {
+        12: "monthly",
+        4: "quarterly",
+        2: "semiannual",
+    }.get(len(months.group().split("/")))
+
+
+def parse_number(value: object, name: str) -> Decimal:
+    try:
+        number = Decimal(str(value))
+    except InvalidOperation:
+        number = Decimal("NaN")
+
+    if not number.is_finite():
+        raise ValueError(f"{name} is not a number")
+
+    if number < 0:
+        raise ValueError(f"{name} cannot be negative")
+
+    return number
 
 
 def parse_holdings_dataframe(
@@ -82,32 +125,21 @@ def parse_holdings_dataframe(
         company_text = "" if pd.isna(company_raw) else str(company_raw).strip().upper()
 
         if not symbol_text:
+            # Rows below the totals are notes, not current holdings.
+            if company_text.split()[:1] == ["TTL"]:
+                break
+
             continue
 
         if symbol_text == "CASH":
             continue
 
-        if company_text.startswith("TTL"):
-            continue
-
         try:
             symbol = str(row[mapping.symbol]).strip().upper()
-            company = str(row[mapping.company]).strip()
+            company = str(row[mapping.company]).strip() if company_text else symbol
 
-            quantity_raw = row[mapping.quantity]
-            price_raw = row[mapping.price]
-
-            quantity = Decimal(str(quantity_raw))
-            price = Decimal(str(price_raw))
-
-            if not symbol:
-                raise ValueError("Missing symbol")
-
-            if quantity < 0:
-                raise ValueError("Quantity cannot be negative")
-
-            if price < 0:
-                raise ValueError("Price cannot be negative")
+            quantity = parse_number(row[mapping.quantity], "Quantity")
+            price = parse_number(row[mapping.price], "Price")
 
             holdings.append(
                 ImportedHolding(
@@ -116,10 +148,15 @@ def parse_holdings_dataframe(
                     company=company,
                     quantity=quantity,
                     price=price,
+                    dividend_frequency=(
+                        parse_dividend_frequency(row.get(mapping.dividend_months))
+                        if mapping.dividend_months
+                        else None
+                    ),
                 )
             )
 
-        except (InvalidOperation, ValueError, KeyError) as exc:
+        except (ValueError, KeyError) as exc:
             errors.append(
                 ImportValidationError(
                     row_number=row_number,
