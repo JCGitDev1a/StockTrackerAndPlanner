@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 
 import {
-  fetchAccounts,
   fetchHoldings,
   Holding,
 } from "@/lib/api";
@@ -14,58 +13,67 @@ import {
   gainLossColor,
 } from "@/lib/format";
 
+import { useAccount } from "@/lib/useAccount";
+
+import AccountSelector from "@/components/AccountSelector";
+
 import Link from "next/link";
 
+type AccountHoldings = {
+  accountId: string;
+  holdings: Holding[];
+};
+
 export default function HoldingsPage() {
-  const [holdings, setHoldings] = useState<Holding[]>([]);
-  const [accountName, setAccountName] = useState("");
+  const {
+    token,
+    accounts,
+    account,
+    selectAccount,
+    error: accountError,
+  } = useAccount();
+
+  const [data, setData] = useState<AccountHoldings | null>(null);
   const [error, setError] = useState("");
 
+  const accountId = account?.id;
+
   useEffect(() => {
-    async function loadHoldings() {
-      const token = localStorage.getItem(
-        "access_token"
-      );
+    if (!accountId) {
+      return;
+    }
 
-      if (!token) {
-        setError("Not logged in.");
-        return;
-      }
+    // Set to false when another account is chosen before this one has loaded.
+    let current = true;
 
+    async function loadHoldings(id: string) {
       try {
-        const accounts = await fetchAccounts(
-          token
-        );
+        const holdings = await fetchHoldings(id, token);
 
-        if (accounts.length === 0) {
-          setError("No accounts found.");
-          return;
+        if (current) {
+          setData({ accountId: id, holdings });
+          setError("");
         }
-
-        const account = accounts[0];
-
-        setAccountName(account.name);
-
-        const data = await fetchHoldings(
-          account.id,
-          token
-        );
-
-        setHoldings(data);
       } catch {
-        setError("Failed to load holdings.");
+        if (current) {
+          setError("Failed to load holdings.");
+        }
       }
     }
 
-    loadHoldings();
-  }, []);
+    loadHoldings(accountId);
 
-  if (error) {
-    return (
-      <main className="p-8 text-red-600">
-        {error}
-      </main>
-    );
+    return () => {
+      current = false;
+    };
+  }, [accountId, token]);
+
+  if (accountError) {
+    return <main className="p-8 text-red-600">{accountError}</main>;
+  }
+
+  if (!account) {
+    return <main className="p-8">Loading holdings...</main>;
   }
 
   return (
@@ -75,94 +83,104 @@ export default function HoldingsPage() {
           Holdings
         </h1>
 
-        <p className="text-gray-600 mt-1">
-          {accountName}
-        </p>
+        <AccountSelector
+          accounts={accounts}
+          account={account}
+          onSelect={selectAccount}
+        />
       </div>
 
-      <div className="bg-white rounded-xl shadow overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="bg-gray-200">
-            <tr>
-              <th className="text-left p-3">
-                Symbol
-              </th>
+      {error ? (
+        <p className="text-red-600">{error}</p>
+      ) : data?.accountId !== account.id ? (
+        <p>Loading holdings...</p>
+      ) : data.holdings.length === 0 ? (
+        <p>No holdings in this account.</p>
+      ) : (
+        <div className="bg-white rounded-xl shadow overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-gray-200">
+              <tr>
+                <th className="text-left p-3">
+                  Symbol
+                </th>
 
-              <th className="text-left p-3">
-                Company
-              </th>
+                <th className="text-left p-3">
+                  Company
+                </th>
 
-              <th className="text-right p-3">
-                Shares
-              </th>
+                <th className="text-right p-3">
+                  Shares
+                </th>
 
-              <th className="text-right p-3">
-                Avg Cost
-              </th>
+                <th className="text-right p-3">
+                  Avg Cost
+                </th>
 
-              <th className="text-right p-3">
-                Current Price
-              </th>
+                <th className="text-right p-3">
+                  Current Price
+                </th>
 
-              <th className="text-right p-3">
-                Market Value
-              </th>
+                <th className="text-right p-3">
+                  Market Value
+                </th>
 
-              <th className="text-right p-3">
-                Gain / Loss
-              </th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {holdings.map((holding) => (
-              <tr
-                key={holding.security_id}
-                className="border-t"
-              >
-                <td className="p-3 font-medium">
-                  <Link
-                    href={`/holdings/${holding.symbol}`}
-                    className="text-blue-600 hover:underline"
-                  >
-                    {holding.symbol}
-                  </Link>
-                </td>                
-
-                <td className="p-3">
-                  {holding.company}
-                </td>
-
-                <td className="p-3 text-right">
-                  {formatNumber(holding.shares, 4)}
-                </td>
-
-                <td className="p-3 text-right">
-                  {formatCurrency(holding.average_cost)}
-                </td>
-
-                <td className="p-3 text-right">
-                  {formatCurrency(holding.current_price)}
-                </td>
-
-                <td className="p-3 text-right">
-                  {formatCurrency(holding.market_value)}
-                </td>
-
-                <td
-                  className={`p-3 text-right ${gainLossColor(
-                    holding.unrealized_gain_loss
-                  )}`}
-                >
-                  {formatCurrency(
-                    holding.unrealized_gain_loss
-                  )}
-                </td>
+                <th className="text-right p-3">
+                  Gain / Loss
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+
+            <tbody>
+              {data.holdings.map((holding) => (
+                <tr
+                  key={holding.security_id}
+                  className="border-t"
+                >
+                  <td className="p-3 font-medium">
+                    <Link
+                      href={`/holdings/${holding.symbol}`}
+                      className="text-blue-600 hover:underline"
+                    >
+                      {holding.symbol}
+                    </Link>
+                  </td>                
+
+                  <td className="p-3">
+                    {holding.company}
+                  </td>
+
+                  <td className="p-3 text-right">
+                    {formatNumber(holding.shares, 4)}
+                  </td>
+
+                  <td className="p-3 text-right">
+                    {formatCurrency(holding.average_cost)}
+                  </td>
+
+                  <td className="p-3 text-right">
+                    {formatCurrency(holding.current_price)}
+                  </td>
+
+                  <td className="p-3 text-right">
+                    {formatCurrency(holding.market_value)}
+                  </td>
+
+                  <td
+                    className={`p-3 text-right ${gainLossColor(
+                      holding.unrealized_gain_loss
+                    )}`}
+                  >
+                    {formatCurrency(
+                      holding.unrealized_gain_loss
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </main>
   );
 }

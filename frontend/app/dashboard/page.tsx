@@ -4,70 +4,83 @@ import { useEffect, useState } from "react";
 
 import {
   DashboardSummary,
-  fetchAccounts,
   fetchDashboardSummary,
+  fetchPerformanceSummary,
   fetchPerformanceTimeline,
   PortfolioTimelinePoint,
 } from "@/lib/api";
 
+import { formatCurrency, gainLossColor } from "@/lib/format";
+import { useAccount } from "@/lib/useAccount";
+
+import AccountSelector from "@/components/AccountSelector";
 import PortfolioTimelineChart from "@/components/PortfolioTimelineChart";
 
+type DashboardData = {
+  accountId: string;
+  summary: DashboardSummary;
+  realizedGainLoss: string;
+  timeline: PortfolioTimelinePoint[];
+};
 
 export default function DashboardPage() {
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [accountName, setAccountName] = useState("");
+  const {
+    token,
+    accounts,
+    account,
+    selectAccount,
+    error: accountError,
+  } = useAccount();
+
+  const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState("");
-  const [timeline, setTimeline] =
-  useState<PortfolioTimelinePoint[]>([]);
+
+  const accountId = account?.id;
 
   useEffect(() => {
-    async function loadDashboard() {
-      const token = localStorage.getItem("access_token");
+    if (!accountId) {
+      return;
+    }
 
-      if (!token) {
-        setError("Not logged in.");
-        return;
-      }
+    // Set to false when another account is chosen before this one has loaded.
+    let current = true;
 
+    async function loadDashboard(id: string) {
       try {
-        const accounts = await fetchAccounts(token);
+        const [summary, performance, timeline] = await Promise.all([
+          fetchDashboardSummary(id, token),
+          fetchPerformanceSummary(id, token),
+          fetchPerformanceTimeline(id, token),
+        ]);
 
-        if (accounts.length === 0) {
-          setError("No accounts found.");
-          return;
+        if (current) {
+          setData({
+            accountId: id,
+            summary,
+            realizedGainLoss: performance.realized_gain_loss,
+            timeline,
+          });
+          setError("");
         }
-
-        const account = accounts[0];
-
-        setAccountName(account.name);
-
-        const data = await fetchDashboardSummary(
-          account.id,
-          token
-        );
-
-        setSummary(data);
-
-        const timelineData = await fetchPerformanceTimeline(
-          account.id,
-          token
-        );
-
-        setTimeline(timelineData);
-
       } catch {
-        setError("Failed to load dashboard.");
+        if (current) {
+          setError("Failed to load dashboard.");
+        }
       }
     }
 
-    loadDashboard();
-  }, []);
+    loadDashboard(accountId);
 
-  if (error) {
-    return <main className="p-8 text-red-600">{error}</main>;
+    return () => {
+      current = false;
+    };
+  }, [accountId, token]);
+
+  if (accountError) {
+    return <main className="p-8 text-red-600">{accountError}</main>;
   }
 
-  if (!summary) {
+  if (!account) {
     return <main className="p-8">Loading dashboard...</main>;
   }
 
@@ -78,20 +91,57 @@ export default function DashboardPage() {
           Portfolio Dashboard
         </h1>
 
-        <p className="text-gray-600 mt-1">
-          {accountName}
-        </p>
+        <AccountSelector
+          accounts={accounts}
+          account={account}
+          onSelect={selectAccount}
+        />
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <DashboardCard title="Market Value" value={`$${summary.total_market_value}`} />
-        <DashboardCard title="Cost Basis" value={`$${summary.total_cost_basis}`} />
-        <DashboardCard title="Gain / Loss" value={`$${summary.total_unrealized_gain_loss}`} />
-        <DashboardCard title="Monthly Income" value={`$${summary.monthly_dividend_income}`} />
-        <DashboardCard title="Annual Income" value={`$${summary.annual_dividend_income}`} />
-        <DashboardCard title="Holdings" value={String(summary.holdings_count)} />
-      </div>
-      <PortfolioTimelineChart data={timeline} />
+      {error ? (
+        <p className="text-red-600">{error}</p>
+      ) : data?.accountId !== account.id ? (
+        <p>Loading dashboard...</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <DashboardCard
+              title="Market Value"
+              value={formatCurrency(data.summary.total_market_value)}
+            />
+            <DashboardCard
+              title="Cost Basis"
+              value={formatCurrency(data.summary.total_cost_basis)}
+            />
+            <DashboardCard
+              title="Gain / Loss"
+              value={formatCurrency(data.summary.total_unrealized_gain_loss)}
+              valueClassName={gainLossColor(
+                data.summary.total_unrealized_gain_loss
+              )}
+            />
+            <DashboardCard
+              title="Realized Gain / Loss"
+              value={formatCurrency(data.realizedGainLoss)}
+              valueClassName={gainLossColor(data.realizedGainLoss)}
+            />
+            <DashboardCard
+              title="Monthly Income"
+              value={formatCurrency(data.summary.monthly_dividend_income)}
+            />
+            <DashboardCard
+              title="Annual Income"
+              value={formatCurrency(data.summary.annual_dividend_income)}
+            />
+            <DashboardCard
+              title="Holdings"
+              value={String(data.summary.holdings_count)}
+            />
+          </div>
+
+          <PortfolioTimelineChart data={data.timeline} />
+        </>
+      )}
     </main>
   );
 }
@@ -99,14 +149,18 @@ export default function DashboardPage() {
 function DashboardCard({
   title,
   value,
+  valueClassName = "",
 }: {
   title: string;
   value: string;
+  valueClassName?: string;
 }) {
   return (
     <div className="bg-white rounded-xl shadow p-5">
       <div className="text-sm text-gray-500">{title}</div>
-      <div className="text-2xl font-bold mt-2">{value}</div>
+      <div className={`text-2xl font-bold mt-2 ${valueClassName}`}>
+        {value}
+      </div>
     </div>
   );
 }
