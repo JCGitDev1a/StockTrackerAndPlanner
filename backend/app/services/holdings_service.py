@@ -7,61 +7,89 @@ from app.core.finance import quantize_money, quantize_price, quantize_shares
 from app.models.price_history import PriceHistory
 from app.models.security import Security
 from app.models.transaction import Transaction
+from app.services.cost_basis_service import calculate_cost_basis
 
 
-def build_holdings_snapshot(
+def load_transactions_by_security(
     db: Session,
     account_id: UUID,
-) -> list[dict]:
-    transactions = (
+) -> list[tuple[Security, list[Transaction]]]:
+    """Group an account's transactions by security, oldest first."""
+    rows = (
         db.query(Transaction, Security)
         .join(Security, Security.id == Transaction.security_id)
         .filter(
             Transaction.account_id == account_id,
             Transaction.deleted_at.is_(None),
         )
+        .order_by(
+            Transaction.transaction_date.asc(),
+            Transaction.created_at.asc(),
+        )
         .all()
     )
 
-    holdings: dict[UUID, dict] = {}
+    grouped: dict[UUID, tuple[Security, list[Transaction]]] = {}
 
-    for transaction, security in transactions:
-        security_id = security.id
+    for transaction, security in rows:
+        grouped.setdefault(security.id, (security, []))[1].append(transaction)
 
-        if security_id not in holdings:
-            holdings[security_id] = {
-                "security_id": security.id,
-                "symbol": security.symbol,
-                "company": security.company,
-                "dividend_frequency": security.dividend_frequency,
-                "shares": Decimal("0"),
-                "total_basis": Decimal("0"),
-                "average_cost": None,
-                "current_price": None,
-                "market_value": None,
-                "unrealized_gain_loss": None,
-            }
+    return list(grouped.values())
 
-        transaction_type = transaction.type.upper()
 
-        if transaction_type in {"BUY", "DRIP_BUY"}:
-            holdings[security_id]["shares"] += transaction.shares or Decimal("0")
-            holdings[security_id]["total_basis"] += transaction.cash_amount or Decimal("0")
-
-        elif transaction_type == "SELL":
-            holdings[security_id]["shares"] -= transaction.shares or Decimal("0")
-            holdings[security_id]["total_basis"] -= transaction.cash_amount or Decimal("0")
-
+def build_realized_sales(
+    db: Session,
+    account_id: UUID,
+) -> list[dict]:
+    """Every sale in the account with its realized gain, newest first."""
     results = []
 
-    for holding in holdings.values():
-        if holding["shares"] == Decimal("0"):
+    for security, transactions in load_transactions_by_security(db, account_id):
+        for sale in calculate_cost_basis(transactions).sales:
+            results.append(
+                {
+                    "symbol": security.symbol,
+                    "company": security.company,
+                    "sale_date": sale.sale_date,
+                    "shares": quantize_shares(sale.shares),
+                    "proceeds": quantize_money(sale.proceeds),
+                    "cost_basis": quantize_money(sale.cost_basis),
+                    "realized_gain_loss": quantize_money(sale.gain_loss),
+                }
+            )
+
+    results.sort(key=lambda sale: sale["sale_date"], reverse=True)
+
+    return results
+
+
+def build_holdings_snapshot(
+    db: Session,
+    account_id: UUID,
+) -> list[dict]:
+    results = []
+
+    for security, transactions in load_transactions_by_security(db, account_id):
+        cost_basis = calculate_cost_basis(transactions)
+
+        if cost_basis.shares == Decimal("0"):
             continue
+
+        holding = {
+            "security_id": security.id,
+            "symbol": security.symbol,
+            "company": security.company,
+            "dividend_frequency": security.dividend_frequency,
+            "shares": cost_basis.shares,
+            "total_basis": cost_basis.total_basis,
+            "average_cost": None,
+            "current_price": None,
+            "market_value": None,
+            "unrealized_gain_loss": None,
+        }
 
         holding["average_cost"] = (
             holding["total_basis"] / holding["shares"]
-            if holding["shares"] != Decimal("0")
-            else None
         )
 
         latest_price = (
