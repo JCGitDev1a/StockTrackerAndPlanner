@@ -1,0 +1,160 @@
+from decimal import Decimal
+
+import pytest
+
+
+def log_in(client, email):
+    token = client.post(
+        "/auth/register", json={"email": email, "password": "password"}
+    ).json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def user(client):
+    client.headers.update(log_in(client, "test@example.com"))
+    return client
+
+
+def create(client, name, account_type="taxable", **fields):
+    response = client.post(
+        "/accounts", json={"name": name, "account_type": account_type, **fields}
+    )
+    assert response.status_code == 201
+    return response.json()["id"]
+
+
+def buy(client, account_id, security_id, shares):
+    response = client.post(
+        f"/accounts/{account_id}/transactions",
+        json={
+            "security_id": security_id,
+            "type": "BUY",
+            "shares": shares,
+            "price": 10,
+            "cash_amount": shares * 10,
+            "transaction_date": "2026-01-01",
+        },
+    )
+    assert response.status_code == 201
+
+
+@pytest.fixture
+def three_accounts(user):
+    security_id = user.post(
+        "/securities", json={"symbol": "ABC", "company": "Example"}
+    ).json()["id"]
+    user.post(
+        "/market-data/bulk-prices",
+        json=[{"symbol": "ABC", "price_date": "2026-01-02", "price": 12}],
+    )
+    accounts = {
+        "Brokerage": create(user, "Brokerage"),
+        "Pension": create(user, "Pension", "retirement"),
+        "Shared": create(user, "Shared", owner_name="Sam Lee"),
+    }
+    for shares, account_id in zip((1, 10, 100), accounts.values()):
+        buy(user, account_id, security_id, shares)
+    return accounts
+
+
+def test_owner_is_stored_and_optional(user):
+    create(user, "Mine")
+    create(user, "Theirs", owner_name="  Sam Lee ")
+
+    assert [a["owner_name"] for a in user.get("/accounts").json()] == [None, "Sam Lee"]
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{"account_type": "banana"}, {"name": " "}, {"owner_name": ""}],
+)
+def test_invalid_account_is_rejected(user, fields):
+    payload = {"name": "Test", "account_type": "taxable", **fields}
+
+    assert user.post("/accounts", json=payload).status_code == 422
+
+
+def test_update_changes_only_the_fields_sent(user):
+    account_id = create(user, "Old name", owner_name="Sam Lee")
+
+    updated = user.patch(f"/accounts/{account_id}", json={"name": "New name"}).json()
+
+    assert updated["name"] == "New name"
+    assert updated["owner_name"] == "Sam Lee"
+    assert updated["account_type"] == "taxable"
+
+
+def test_required_fields_cannot_be_cleared(user):
+    account_id = create(user, "Test")
+
+    for field in ("name", "account_type"):
+        response = user.patch(f"/accounts/{account_id}", json={field: None})
+        assert response.status_code == 422
+
+
+def test_close_and_reopen(user):
+    first = create(user, "First")
+    create(user, "Second")
+
+    def names():
+        return [account["name"] for account in user.get("/accounts").json()]
+
+    user.patch(f"/accounts/{first}", json={"closed_on": "2026-02-01"})
+    assert names() == ["Second", "First"]
+    assert user.get(f"/accounts/{first}").json()["closed_on"] == "2026-02-01"
+
+    user.patch(f"/accounts/{first}", json={"closed_on": None})
+    assert names() == ["First", "Second"]
+
+
+def test_combined_summary_adds_accounts(user, three_accounts):
+    combined = user.get("/portfolio/summary").json()
+
+    assert Decimal(combined["total_cost_basis"]) == 1110
+    assert Decimal(combined["total_market_value"]) == 1332
+    assert Decimal(combined["total_unrealized_gain_loss"]) == 222
+    assert [item["account"]["name"] for item in combined["accounts"]] == [
+        "Brokerage",
+        "Pension",
+        "Shared",
+    ]
+
+
+@pytest.mark.parametrize(
+    "query, basis",
+    [
+        ("owner_name=sam lee", 1000),
+        ("account_type=retirement", 100),
+        ("account_type=taxable", 1010),
+        ("account_type=taxable&owner_name=Sam Lee", 1000),
+        ("owner_name=nobody", 0),
+    ],
+)
+def test_combined_summary_filters(user, three_accounts, query, basis):
+    combined = user.get(f"/portfolio/summary?{query}").json()
+
+    assert Decimal(combined["total_cost_basis"]) == basis
+
+
+def test_closed_accounts_are_left_out_unless_asked_for(user, three_accounts):
+    user.patch(
+        f"/accounts/{three_accounts['Shared']}", json={"closed_on": "2026-02-01"}
+    )
+
+    def basis(query=""):
+        return Decimal(user.get(f"/portfolio/summary{query}").json()["total_cost_basis"])
+
+    assert basis() == 110
+    assert basis("?include_closed=true") == 1110
+
+
+def test_other_users_accounts_are_out_of_reach(user, three_accounts):
+    other = log_in(user, "other@example.com")
+    account_id = three_accounts["Shared"]
+
+    response = user.patch(
+        f"/accounts/{account_id}", json={"name": "Taken"}, headers=other
+    )
+    assert response.status_code == 404
+    assert user.get("/portfolio/summary", headers=other).json()["accounts"] == []

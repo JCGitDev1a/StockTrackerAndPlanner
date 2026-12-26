@@ -1,18 +1,49 @@
-from datetime import datetime
+from datetime import date, datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints, field_validator
+
+AccountType = Literal["taxable", "retirement"]
+Name = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=255),
+]
 
 
 class AccountCreateRequest(BaseModel):
-    name: str
-    account_type: str
+    name: Name
+    account_type: AccountType
+    # Whose money it is. Leave empty for the person who is logged in.
+    owner_name: Name | None = None
+
+
+class AccountUpdateRequest(BaseModel):
+    """Only the fields that are sent are changed."""
+
+    name: Name | None = None
+    account_type: AccountType | None = None
+    owner_name: Name | None = None
+    # Send null to reopen the account.
+    closed_on: date | None = None
+
+    # Defaults aren't validated, so this only rejects a null that was sent.
+    @field_validator("name", "account_type")
+    @classmethod
+    def reject_null(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("Cannot be empty")
+
+        return value
 
 
 class AccountResponse(BaseModel):
     id: UUID
     name: str
+    # Accounts created before types were checked can hold other labels.
     account_type: str
+    owner_name: str | None
+    closed_on: date | None
     created_at: datetime
 
     model_config = {
