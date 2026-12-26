@@ -10,6 +10,7 @@ from app.models.security import Security
 from app.models.transaction import Transaction
 from app.models.user import User
 from app.schemas.transaction import TransactionCreateRequest, TransactionResponse
+from app.services.cost_basis_service import calculate_cost_basis
 
 router = APIRouter(prefix="/accounts/{account_id}/transactions", tags=["transactions"])
 
@@ -25,6 +26,45 @@ def get_owned_account(account_id: UUID, current_user: User, db: Session) -> Acco
         raise HTTPException(status_code=404, detail="Account not found")
 
     return account
+
+
+def validate_sale(sale: Transaction, db: Session) -> None:
+    if sale.shares is None or sale.shares <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail="A sale needs a number of shares above zero",
+        )
+
+    if sale.cash_amount is None and sale.price is None:
+        raise HTTPException(
+            status_code=400,
+            detail="A sale needs a cash amount or a price",
+        )
+
+    recorded = (
+        db.query(Transaction)
+        .filter(
+            Transaction.account_id == sale.account_id,
+            Transaction.security_id == sale.security_id,
+            Transaction.deleted_at.is_(None),
+        )
+        .order_by(
+            Transaction.transaction_date.asc(),
+            Transaction.created_at.asc(),
+        )
+        .all()
+    )
+
+    # The new sale is the last one entered, so it goes after that day's others.
+    # Later sales are replayed too, since a backdated sale can leave them short.
+    before = [t for t in recorded if t.transaction_date <= sale.transaction_date]
+    after = [t for t in recorded if t.transaction_date > sale.transaction_date]
+
+    if calculate_cost_basis([*before, sale, *after]).oversold:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot sell more shares than were held on that date",
+        )
 
 
 @router.post("", response_model=TransactionResponse, status_code=status.HTTP_201_CREATED)
@@ -50,6 +90,9 @@ def create_transaction(
         cash_amount=payload.cash_amount,
         transaction_date=payload.transaction_date,
     )
+
+    if transaction.type == "SELL":
+        validate_sale(transaction, db)
 
     db.add(transaction)
     db.commit()
