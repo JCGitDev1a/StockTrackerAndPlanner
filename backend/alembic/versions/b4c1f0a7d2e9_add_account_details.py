@@ -1,4 +1,4 @@
-"""add account owner and closed date
+"""add account owner, closed date and pension
 
 Revision ID: b4c1f0a7d2e9
 Revises: da71bbc010e2
@@ -19,6 +19,8 @@ depends_on = None
 def upgrade() -> None:
     op.add_column('accounts', sa.Column('owner_name', sa.String(length=255), nullable=True))
     op.add_column('accounts', sa.Column('closed_on', sa.Date(), nullable=True))
+    op.add_column('accounts', sa.Column('pension_monthly_amount', sa.Numeric(precision=18, scale=2), nullable=True))
+    op.add_column('accounts', sa.Column('pension_starts_on', sa.Date(), nullable=True))
 
     # Store known labels in one spelling, so "Roth IRA" and "roth-ira" become
     # "roth_ira". Plain "retirement" isn't specific enough to pick a type for,
@@ -45,5 +47,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_column('accounts', 'pension_starts_on')
+    op.drop_column('accounts', 'pension_monthly_amount')
     op.drop_column('accounts', 'closed_on')
     op.drop_column('accounts', 'owner_name')

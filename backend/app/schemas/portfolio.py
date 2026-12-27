@@ -20,4 +20,8 @@ class CombinedPortfolioResponse(BaseModel):
     quarterly_dividend_income: Decimal
     annual_dividend_income: Decimal
 
+    # Pensions being paid today. Not part of the values or gains above.
+    monthly_pension_income: Decimal
+    annual_pension_income: Decimal
+
     accounts: list[AccountSummaryResponse]

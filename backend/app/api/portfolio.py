@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
@@ -68,15 +69,23 @@ def combined_summary(
     if not include_closed:
         query = query.filter(Account.closed_on.is_(None))
 
+    matching = query.order_by(
+        Account.created_at, Account.name, Account.id
+    ).all()
+
     accounts = [
         AccountSummaryResponse(
             account=AccountResponse.model_validate(account),
             summary=calculate_portfolio_summary(db=db, account_id=account.id),
         )
-        for account in query.order_by(
-            Account.created_at, Account.name, Account.id
-        )
+        for account in matching
     ]
+
+    today = date.today()
+    monthly_pension_income = sum(
+        (account.pension_income_on(today) for account in matching),
+        Decimal("0.00"),
+    )
 
     totals = {
         field: sum(
@@ -86,4 +95,9 @@ def combined_summary(
         for field in TOTAL_FIELDS
     }
 
-    return CombinedPortfolioResponse(**totals, accounts=accounts)
+    return CombinedPortfolioResponse(
+        **totals,
+        monthly_pension_income=monthly_pension_income,
+        annual_pension_income=monthly_pension_income * 12,
+        accounts=accounts,
+    )

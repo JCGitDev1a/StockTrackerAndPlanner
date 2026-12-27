@@ -16,6 +16,19 @@ from app.schemas.account import (
 router = APIRouter(prefix="/accounts", tags=["accounts"])
 
 
+def check_pension_fields(account: Account) -> None:
+    has_pension_fields = (
+        account.pension_monthly_amount is not None
+        or account.pension_starts_on is not None
+    )
+
+    if has_pension_fields and account.account_type != "pension":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only a pension account can have a monthly amount or start date",
+        )
+
+
 @router.post("", response_model=AccountResponse, status_code=status.HTTP_201_CREATED)
 def create_account(
     payload: AccountCreateRequest,
@@ -27,7 +40,10 @@ def create_account(
         name=payload.name,
         account_type=payload.account_type,
         owner_name=payload.owner_name,
+        pension_monthly_amount=payload.pension_monthly_amount,
+        pension_starts_on=payload.pension_starts_on,
     )
+    check_pension_fields(account)
 
     db.add(account)
     db.commit()
@@ -97,6 +113,8 @@ def update_account(
 
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(account, field, value)
+
+    check_pension_fields(account)
 
     db.commit()
     db.refresh(account)

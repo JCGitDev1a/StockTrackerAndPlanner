@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import get_args
 
@@ -198,3 +199,71 @@ def test_plain_retirement_counts_as_retirement_with_unknown_tax():
 
 def test_every_account_type_has_a_tax_treatment():
     assert set(get_args(AccountType)) == set(TAX_TREATMENT_BY_TYPE)
+
+
+def test_pension_can_have_a_monthly_amount_and_holdings(user, three_accounts):
+    before = user.get("/portfolio/summary").json()
+
+    response = user.patch(
+        f"/accounts/{three_accounts['Pension']}",
+        json={"pension_monthly_amount": 1200.50},
+    )
+    assert response.status_code == 200
+
+    after = user.get("/portfolio/summary").json()
+    assert Decimal(after["monthly_pension_income"]) == Decimal("1200.50")
+    assert Decimal(after["annual_pension_income"]) == 14406
+
+    # The pension is separate from the holdings and their dividends.
+    for field in before:
+        if field.startswith("total_") or "dividend" in field:
+            assert after[field] == before[field]
+
+
+@pytest.mark.parametrize(
+    "days_from_today, expected", [(-1, 100), (0, 100), (1, 0)]
+)
+def test_pension_counts_once_it_has_started(user, days_from_today, expected):
+    starts_on = date.today() + timedelta(days=days_from_today)
+    create(
+        user,
+        "Pension",
+        "pension",
+        pension_monthly_amount=100,
+        pension_starts_on=starts_on.isoformat(),
+    )
+
+    combined = user.get("/portfolio/summary").json()
+    assert Decimal(combined["monthly_pension_income"]) == expected
+
+
+def test_closed_pension_pays_nothing(user):
+    account_id = create(user, "Pension", "pension", pension_monthly_amount=100)
+    user.patch(f"/accounts/{account_id}", json={"closed_on": "2026-02-01"})
+
+    combined = user.get("/portfolio/summary?include_closed=true").json()
+    assert Decimal(combined["monthly_pension_income"]) == 0
+
+
+def test_only_pensions_can_have_a_monthly_amount(user):
+    payload = {"name": "Test", "account_type": "ira", "pension_monthly_amount": 100}
+    assert user.post("/accounts", json=payload).status_code == 400
+
+    account_id = create(user, "Pension", "pension", pension_monthly_amount=100)
+    path = f"/accounts/{account_id}"
+    assert user.patch(path, json={"account_type": "ira"}).status_code == 400
+    assert user.get(path).json()["account_type"] == "pension"
+
+    changes = {"account_type": "ira", "pension_monthly_amount": None}
+    assert user.patch(path, json=changes).status_code == 200
+
+
+@pytest.mark.parametrize("amount", [0, -5, 10.001])
+def test_invalid_monthly_amount_is_rejected(user, amount):
+    payload = {
+        "name": "Test",
+        "account_type": "pension",
+        "pension_monthly_amount": amount,
+    }
+
+    assert user.post("/accounts", json=payload).status_code == 422
