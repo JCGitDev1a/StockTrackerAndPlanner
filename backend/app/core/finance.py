@@ -26,20 +26,40 @@ def quantize_shares(value: Decimal | None) -> Decimal | None:
 
     return value.quantize(SHARE_PLACES, rounding=ROUND_HALF_UP)
 
+
+PAYMENTS_PER_YEAR = {
+    "monthly": Decimal("12"),
+    "quarterly": Decimal("4"),
+    "semiannual": Decimal("2"),
+    "annual": Decimal("1"),
+}
+
+FREQUENCY_ALIASES = {
+    "semi-annual": "semiannual",
+    "semi_annually": "semiannual",
+    "annually": "annual",
+}
+
+
+def normalize_dividend_frequency(value: str) -> str:
+    frequency = value.lower().strip()
+    frequency = FREQUENCY_ALIASES.get(frequency, frequency)
+
+    if frequency not in PAYMENTS_PER_YEAR:
+        raise ValueError(
+            "Dividend frequency must be one of: "
+            + ", ".join(PAYMENTS_PER_YEAR)
+        )
+
+    return frequency
+
+
 def annualization_factor(dividend_frequency: str | None) -> Decimal:
+    """Payments per year. An unknown frequency counts as quarterly."""
     if dividend_frequency is None:
-        return Decimal("4")
+        return PAYMENTS_PER_YEAR["quarterly"]
 
-    frequency = dividend_frequency.lower().strip()
-
-    mapping = {
-        "monthly": Decimal("12"),
-        "quarterly": Decimal("4"),
-        "semiannual": Decimal("2"),
-        "semi-annual": Decimal("2"),
-        "semi_annually": Decimal("2"),
-        "annual": Decimal("1"),
-        "annually": Decimal("1"),
-    }
-
-    return mapping.get(frequency, Decimal("4"))
+    try:
+        return PAYMENTS_PER_YEAR[normalize_dividend_frequency(dividend_frequency)]
+    except ValueError:
+        return PAYMENTS_PER_YEAR["quarterly"]

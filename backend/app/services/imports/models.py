@@ -9,6 +9,8 @@ class ImportColumnMapping:
     company: str
     quantity: str
     price: str
+    # Optional: the column showing when dividends are paid.
+    dividend_months: str | None = None
 
 
 @dataclass
@@ -18,6 +20,7 @@ class ImportedHolding:
     company: str
     quantity: Decimal
     price: Decimal
+    dividend_frequency: str | None = None
 
 
 @dataclass
