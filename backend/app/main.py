@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.accounts import router as accounts_router
 from app.api.portfolio import router as portfolio_router
+from app.api.plan import router as plan_router
 from app.api.securities import router as securities_router
 from app.api.positions import router as positions_router
 from app.api.transactions import router as transactions_router
@@ -47,6 +48,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(accounts_router)
 app.include_router(portfolio_router)
+app.include_router(plan_router)
 app.include_router(securities_router)
 app.include_router(positions_router)
 app.include_router(transactions_router)

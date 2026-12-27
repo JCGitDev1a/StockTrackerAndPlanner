@@ -127,6 +127,64 @@ export type PriceHistoryPoint = {
   source_provider: string;
 };
 
+export type Security = {
+  id: string;
+  symbol: string;
+  company: string;
+};
+
+export type GoalMeasure =
+  | "shares"
+  | "value"
+  | "annual_income"
+  | "reinvest_shares";
+
+export type Goal = {
+  id: string;
+  // Empty when the goal covers the whole account.
+  symbol: string | null;
+  measure: GoalMeasure;
+  target: string;
+  current: string | null;
+  percent: string | null;
+  shares_to_buy: string | null;
+  cost: string | null;
+  years_by_reinvesting: string | null;
+  // What the app needs before it can work out the goal.
+  missing: "price" | "dividend" | null;
+};
+
+export type NewGoal = {
+  measure: GoalMeasure;
+  target: string;
+  security_id: string | null;
+};
+
+export type PlannedHolding = {
+  symbol: string;
+  company: string;
+  price: string | null;
+  shares: string;
+  planned_shares: string;
+  value: string | null;
+  planned_value: string | null;
+  annual_income: string;
+  planned_annual_income: string;
+  cost: string | null;
+};
+
+export type Plan = {
+  goals: Goal[];
+  holdings: PlannedHolding[];
+  totals: {
+    value: string;
+    planned_value: string;
+    annual_income: string;
+    planned_annual_income: string;
+    cost: string;
+  };
+};
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -163,7 +221,7 @@ function get<T>(path: string, token: string): Promise<T> {
 }
 
 function send<T>(
-  method: "POST" | "PATCH",
+  method: "POST" | "PATCH" | "DELETE",
   path: string,
   body: unknown,
   token: string
@@ -281,6 +339,43 @@ export function fetchDividendEvents(symbol: string, token: string) {
 export function fetchPriceHistory(symbol: string, token: string) {
   return get<PriceHistoryPoint[]>(
     `/market-data/history/${encodeURIComponent(symbol)}`,
+    token
+  );
+}
+
+export function fetchSecurities(token: string) {
+  return get<Security[]>("/securities", token);
+}
+
+export function fetchPlan(accountId: string, token: string) {
+  return get<Plan>(`/accounts/${accountId}/plan`, token);
+}
+
+// Changing a goal returns the updated plan.
+
+export function createGoal(accountId: string, goal: NewGoal, token: string) {
+  return send<Plan>("POST", `/accounts/${accountId}/goals`, goal, token);
+}
+
+export function updateGoal(
+  accountId: string,
+  goalId: string,
+  target: string,
+  token: string
+) {
+  return send<Plan>(
+    "PATCH",
+    `/accounts/${accountId}/goals/${goalId}`,
+    { target },
+    token
+  );
+}
+
+export function deleteGoal(accountId: string, goalId: string, token: string) {
+  return send<Plan>(
+    "DELETE",
+    `/accounts/${accountId}/goals/${goalId}`,
+    undefined,
     token
   );
 }

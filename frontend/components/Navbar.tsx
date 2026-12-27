@@ -30,6 +30,10 @@ export default function Navbar() {
           Holdings
         </Link>
 
+        <Link href="/planner" className="hover:underline">
+          Planner
+        </Link>
+
         <Link href="/realized-gains" className="hover:underline">
           Realized Gains
         </Link>

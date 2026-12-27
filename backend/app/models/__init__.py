@@ -8,6 +8,7 @@ from app.models.price_history import PriceHistory
 from app.models.dividend_event import DividendEvent
 from app.models.company_profile import CompanyProfile
 from app.models.portfolio_snapshot import PortfolioSnapshot
+from app.models.goal import Goal
 
 __all__ = [
     "User",
@@ -19,4 +20,5 @@ __all__ = [
     "PriceHistory",
     "DividendEvent",
     "CompanyProfile",
+    "Goal",
 ]
