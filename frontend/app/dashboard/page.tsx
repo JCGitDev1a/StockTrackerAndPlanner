@@ -126,17 +126,27 @@ export default function DashboardPage() {
               valueClassName={gainLossColor(data.realizedGainLoss)}
             />
             <DashboardCard
-              title="Monthly Income"
+              title="Monthly Dividend Income"
               value={formatCurrency(data.summary.monthly_dividend_income)}
             />
             <DashboardCard
-              title="Annual Income"
+              title="Annual Dividend Income"
               value={formatCurrency(data.summary.annual_dividend_income)}
             />
             <DashboardCard
               title="Holdings"
               value={String(data.summary.holdings_count)}
             />
+            {account.pension_monthly_amount && (
+              <DashboardCard
+                title={
+                  account.pension_starts_on
+                    ? `Monthly Pension from ${account.pension_starts_on}`
+                    : "Monthly Pension"
+                }
+                value={formatCurrency(account.pension_monthly_amount)}
+              />
+            )}
           </div>
 
           <PortfolioTimelineChart data={data.timeline} />

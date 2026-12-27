@@ -15,6 +15,8 @@ export type Account = {
   tax_treatment: "taxable" | "tax_deferred" | "roth" | null;
   owner_name: string | null;
   closed_on: string | null;
+  pension_monthly_amount: string | null;
+  pension_starts_on: string | null;
   created_at: string;
 };
 
