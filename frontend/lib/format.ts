@@ -44,6 +44,16 @@ export function gainLossColor(value: NumericValue): string {
   return number > 0 ? "text-green-600" : "text-red-600";
 }
 
+export const ACCOUNT_TYPES = [
+  "taxable",
+  "ira",
+  "roth_ira",
+  "sep_ira",
+  "401k",
+  "roth_401k",
+  "pension",
+];
+
 const ACCOUNT_TYPE_LABELS: Record<string, string> = {
   taxable: "Taxable",
   ira: "IRA",
@@ -57,4 +67,14 @@ const ACCOUNT_TYPE_LABELS: Record<string, string> = {
 
 export function formatAccountType(accountType: string): string {
   return ACCOUNT_TYPE_LABELS[accountType] ?? accountType;
+}
+
+const TAX_TREATMENT_LABELS: Record<string, string> = {
+  taxable: "Taxable",
+  tax_deferred: "Tax-deferred",
+  roth: "Roth",
+};
+
+export function formatTaxTreatment(value: string | null): string {
+  return value === null ? MISSING : TAX_TREATMENT_LABELS[value] ?? value;
 }

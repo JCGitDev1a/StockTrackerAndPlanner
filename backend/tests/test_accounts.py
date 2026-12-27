@@ -134,6 +134,7 @@ def test_combined_summary_adds_accounts(user, three_accounts):
     "query, basis",
     [
         ("owner_name=sam lee", 1000),
+        ("owner_name=", 110),
         ("account_type=pension", 100),
         ("account_type=ira", 0),
         ("category=retirement", 100),

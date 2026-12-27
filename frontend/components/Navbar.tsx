@@ -22,12 +22,20 @@ export default function Navbar() {
           Dashboard
         </Link>
 
+        <Link href="/combined" className="hover:underline">
+          Combined
+        </Link>
+
         <Link href="/holdings" className="hover:underline">
           Holdings
         </Link>
 
         <Link href="/realized-gains" className="hover:underline">
           Realized Gains
+        </Link>
+
+        <Link href="/accounts" className="hover:underline">
+          Accounts
         </Link>
 
         <button

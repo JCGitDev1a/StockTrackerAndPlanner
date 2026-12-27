@@ -6,6 +6,16 @@ import { Account, ApiError, fetchAccounts } from "@/lib/api";
 
 const SELECTED_ACCOUNT_KEY = "selected_account_id";
 
+export function rememberAccount(id: string) {
+  localStorage.setItem(SELECTED_ACCOUNT_KEY, id);
+}
+
+export function loadErrorMessage(err: unknown, fallback: string) {
+  return err instanceof ApiError && err.status === 401
+    ? "Your session has expired. Please log in again."
+    : fallback;
+}
+
 /** Loads the user's accounts and remembers which one they are viewing. */
 export function useAccount() {
   const [token, setToken] = useState("");
@@ -26,7 +36,7 @@ export function useAccount() {
         const loaded = await fetchAccounts(savedToken);
 
         if (loaded.length === 0) {
-          setError("No accounts found.");
+          setError("No accounts yet. Add one on the Accounts page.");
           return;
         }
 
@@ -38,11 +48,7 @@ export function useAccount() {
           loaded.find((item) => item.id === savedId) ?? loaded[0]
         );
       } catch (err) {
-        setError(
-          err instanceof ApiError && err.status === 401
-            ? "Your session has expired. Please log in again."
-            : "Failed to load accounts."
-        );
+        setError(loadErrorMessage(err, "Failed to load accounts."));
       }
     }
 
@@ -53,7 +59,7 @@ export function useAccount() {
     const selected = accounts.find((item) => item.id === id);
 
     if (selected) {
-      localStorage.setItem(SELECTED_ACCOUNT_KEY, id);
+      rememberAccount(id);
       setAccount(selected);
     }
   }

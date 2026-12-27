@@ -20,6 +20,19 @@ export type Account = {
   created_at: string;
 };
 
+// Decimal amounts are sent as the text that was typed, to keep them exact.
+export type AccountDetails = {
+  name: string;
+  account_type: string;
+  owner_name: string | null;
+  pension_monthly_amount: string | null;
+  pension_starts_on: string | null;
+};
+
+export type AccountChanges = Partial<
+  AccountDetails & { closed_on: string | null }
+>;
+
 export type DashboardSummary = {
   total_market_value: string;
   total_cost_basis: string;
@@ -29,6 +42,26 @@ export type DashboardSummary = {
   annual_dividend_income: string;
   holdings_count: number;
   watchlist_count: number;
+};
+
+export type CombinedPortfolio = {
+  total_market_value: string;
+  total_cost_basis: string;
+  total_unrealized_gain_loss: string;
+  monthly_dividend_income: string;
+  quarterly_dividend_income: string;
+  annual_dividend_income: string;
+  monthly_pension_income: string;
+  annual_pension_income: string;
+  accounts: { account: Account; summary: DashboardSummary }[];
+};
+
+export type PortfolioFilters = {
+  // An empty name means accounts without an owner.
+  owner_name?: string;
+  category?: "taxable" | "retirement";
+  tax_treatment?: "taxable" | "tax_deferred" | "roth";
+  include_closed?: boolean;
 };
 
 export type PerformanceSummary = {
@@ -95,7 +128,11 @@ export type PriceHistoryPoint = {
 };
 
 export class ApiError extends Error {
-  constructor(public readonly status: number) {
+  constructor(
+    public readonly status: number,
+    // The API's explanation, when it gave one that can be shown.
+    public readonly detail: string | null
+  ) {
     super(`Request failed with status ${status}`);
     this.name = "ApiError";
   }
@@ -108,7 +145,12 @@ async function request<T>(
   const response = await fetch(`${API_BASE_URL}${path}`, init);
 
   if (!response.ok) {
-    throw new ApiError(response.status);
+    const body = await response.json().catch(() => null);
+
+    throw new ApiError(
+      response.status,
+      typeof body?.detail === "string" ? body.detail : null
+    );
   }
 
   return response.json();
@@ -117,6 +159,22 @@ async function request<T>(
 function get<T>(path: string, token: string): Promise<T> {
   return request<T>(path, {
     headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+function send<T>(
+  method: "POST" | "PATCH",
+  path: string,
+  body: unknown,
+  token: string
+): Promise<T> {
+  return request<T>(path, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
   });
 }
 
@@ -130,6 +188,33 @@ export function login(email: string, password: string) {
 
 export function fetchAccounts(token: string) {
   return get<Account[]>("/accounts", token);
+}
+
+export function createAccount(details: AccountDetails, token: string) {
+  return send<Account>("POST", "/accounts", details, token);
+}
+
+export function updateAccount(
+  accountId: string,
+  changes: AccountChanges,
+  token: string
+) {
+  return send<Account>("PATCH", `/accounts/${accountId}`, changes, token);
+}
+
+export function fetchCombinedPortfolio(
+  filters: PortfolioFilters,
+  token: string
+) {
+  const query = new URLSearchParams();
+
+  for (const [name, value] of Object.entries(filters)) {
+    if (value !== undefined) {
+      query.set(name, String(value));
+    }
+  }
+
+  return get<CombinedPortfolio>(`/portfolio/summary?${query}`, token);
 }
 
 export function fetchDashboardSummary(accountId: string, token: string) {
