@@ -43,3 +43,18 @@ export function gainLossColor(value: NumericValue): string {
 
   return number > 0 ? "text-green-600" : "text-red-600";
 }
+
+const ACCOUNT_TYPE_LABELS: Record<string, string> = {
+  taxable: "Taxable",
+  ira: "IRA",
+  roth_ira: "Roth IRA",
+  sep_ira: "SEP IRA",
+  "401k": "401k",
+  roth_401k: "Roth 401k",
+  pension: "Pension",
+  retirement: "Retirement",
+};
+
+export function formatAccountType(accountType: string): string {
+  return ACCOUNT_TYPE_LABELS[accountType] ?? accountType;
+}

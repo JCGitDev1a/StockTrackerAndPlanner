@@ -1,4 +1,5 @@
 import { Account } from "@/lib/api";
+import { formatAccountType } from "@/lib/format";
 
 type AccountSelectorProps = {
   accounts: Account[];
@@ -7,10 +8,15 @@ type AccountSelectorProps = {
 };
 
 function accountLabel(account: Account) {
-  const owner = account.owner_name ? ` (${account.owner_name})` : "";
+  const details = [formatAccountType(account.account_type)];
+
+  if (account.owner_name) {
+    details.push(account.owner_name);
+  }
+
   const closed = account.closed_on ? " - closed" : "";
 
-  return `${account.name}${owner}${closed}`;
+  return `${account.name} (${details.join(", ")})${closed}`;
 }
 
 export default function AccountSelector({
