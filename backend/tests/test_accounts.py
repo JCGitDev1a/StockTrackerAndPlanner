@@ -1,6 +1,14 @@
 from decimal import Decimal
+from typing import get_args
 
 import pytest
+
+from app.core.account_types import (
+    TAX_TREATMENT_BY_TYPE,
+    AccountType,
+    tax_treatment,
+    types_in_category,
+)
 
 
 def log_in(client, email):
@@ -50,7 +58,7 @@ def three_accounts(user):
     )
     accounts = {
         "Brokerage": create(user, "Brokerage"),
-        "Pension": create(user, "Pension", "retirement"),
+        "Pension": create(user, "Pension", "pension"),
         "Shared": create(user, "Shared", owner_name="Sam Lee"),
     }
     for shares, account_id in zip((1, 10, 100), accounts.values()):
@@ -67,7 +75,7 @@ def test_owner_is_stored_and_optional(user):
 
 @pytest.mark.parametrize(
     "fields",
-    [{"account_type": "banana"}, {"name": " "}, {"owner_name": ""}],
+    [{"account_type": "banana"}, {"account_type": "retirement"}, {"name": " "}, {"owner_name": ""}],
 )
 def test_invalid_account_is_rejected(user, fields):
     payload = {"name": "Test", "account_type": "taxable", **fields}
@@ -125,7 +133,12 @@ def test_combined_summary_adds_accounts(user, three_accounts):
     "query, basis",
     [
         ("owner_name=sam lee", 1000),
-        ("account_type=retirement", 100),
+        ("account_type=pension", 100),
+        ("account_type=ira", 0),
+        ("category=retirement", 100),
+        ("category=taxable", 1010),
+        ("tax_treatment=tax_deferred", 100),
+        ("tax_treatment=roth", 0),
         ("account_type=taxable", 1010),
         ("account_type=taxable&owner_name=Sam Lee", 1000),
         ("owner_name=nobody", 0),
@@ -158,3 +171,30 @@ def test_other_users_accounts_are_out_of_reach(user, three_accounts):
     )
     assert response.status_code == 404
     assert user.get("/portfolio/summary", headers=other).json()["accounts"] == []
+
+
+@pytest.mark.parametrize(
+    "account_type, expected",
+    [
+        ("taxable", "taxable"),
+        ("ira", "tax_deferred"),
+        ("sep_ira", "tax_deferred"),
+        ("401k", "tax_deferred"),
+        ("pension", "tax_deferred"),
+        ("roth_ira", "roth"),
+        ("roth_401k", "roth"),
+    ],
+)
+def test_tax_treatment_follows_the_type(user, account_type, expected):
+    account_id = create(user, "Test", account_type)
+
+    assert user.get(f"/accounts/{account_id}").json()["tax_treatment"] == expected
+
+
+def test_plain_retirement_counts_as_retirement_with_unknown_tax():
+    assert "retirement" in types_in_category("retirement")
+    assert tax_treatment("retirement") is None
+
+
+def test_every_account_type_has_a_tax_treatment():
+    assert set(get_args(AccountType)) == set(TAX_TREATMENT_BY_TYPE)

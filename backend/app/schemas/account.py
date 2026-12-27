@@ -1,10 +1,11 @@
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from pydantic import BaseModel, StringConstraints, field_validator
 
-AccountType = Literal["taxable", "retirement"]
+from app.core.account_types import AccountType, TaxTreatment
+
 Name = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=255),
@@ -42,6 +43,8 @@ class AccountResponse(BaseModel):
     name: str
     # Accounts created before types were checked can hold other labels.
     account_type: str
+    # Worked out from the type. Empty when the type isn't a known one.
+    tax_treatment: TaxTreatment | None
     owner_name: str | None
     closed_on: date | None
     created_at: datetime

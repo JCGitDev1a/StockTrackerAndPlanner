@@ -20,11 +20,27 @@ def upgrade() -> None:
     op.add_column('accounts', sa.Column('owner_name', sa.String(length=255), nullable=True))
     op.add_column('accounts', sa.Column('closed_on', sa.Date(), nullable=True))
 
-    # Only fix spelling. Other labels, such as "IRA", are left for the user to
-    # set, because this migration can't be sure how an account is taxed.
+    # Store known labels in one spelling, so "Roth IRA" and "roth-ira" become
+    # "roth_ira". Plain "retirement" isn't specific enough to pick a type for,
+    # and other labels are left for the user to change.
     op.execute(
-        "UPDATE accounts SET account_type = lower(trim(account_type)) "
-        "WHERE lower(trim(account_type)) IN ('taxable', 'retirement')"
+        """
+        UPDATE accounts
+        SET account_type = known.account_type
+        FROM (VALUES
+            ('taxable', 'taxable'),
+            ('retirement', 'retirement'),
+            ('ira', 'ira'),
+            ('rothira', 'roth_ira'),
+            ('sepira', 'sep_ira'),
+            ('401k', '401k'),
+            ('roth401k', 'roth_401k'),
+            ('pension', 'pension')
+        ) AS known (label, account_type)
+        WHERE regexp_replace(
+            lower(accounts.account_type), '[^a-z0-9]', '', 'g'
+        ) = known.label
+        """
     )
 
 

@@ -5,10 +5,17 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.auth import get_current_user
+from app.core.account_types import (
+    AccountCategory,
+    AccountType,
+    TaxTreatment,
+    types_in_category,
+    types_with_tax_treatment,
+)
 from app.db.session import get_db
 from app.models.account import Account
 from app.models.user import User
-from app.schemas.account import AccountResponse, AccountType
+from app.schemas.account import AccountResponse
 from app.schemas.portfolio import (
     AccountSummaryResponse,
     CombinedPortfolioResponse,
@@ -31,6 +38,8 @@ TOTAL_FIELDS = (
 def combined_summary(
     owner_name: str | None = Query(default=None),
     account_type: AccountType | None = Query(default=None),
+    category: AccountCategory | None = Query(default=None),
+    tax_treatment: TaxTreatment | None = Query(default=None),
     include_closed: bool = Query(default=False),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -45,6 +54,16 @@ def combined_summary(
 
     if account_type is not None:
         query = query.filter(Account.account_type == account_type)
+
+    if category is not None:
+        query = query.filter(
+            Account.account_type.in_(types_in_category(category))
+        )
+
+    if tax_treatment is not None:
+        query = query.filter(
+            Account.account_type.in_(types_with_tax_treatment(tax_treatment))
+        )
 
     if not include_closed:
         query = query.filter(Account.closed_on.is_(None))

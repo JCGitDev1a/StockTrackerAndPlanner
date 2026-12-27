@@ -6,6 +6,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
+from app.core.account_types import TaxTreatment, tax_treatment
 from app.db.base import Base
 
 
@@ -34,3 +35,7 @@ class Account(Base):
     )
 
     user = relationship("User", back_populates="accounts")
+
+    @property
+    def tax_treatment(self) -> TaxTreatment | None:
+        return tax_treatment(self.account_type)
