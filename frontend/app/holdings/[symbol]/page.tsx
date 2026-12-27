@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import {
-  fetchAccounts,
+  ApiError,
   fetchHolding,
   fetchHoldingTransactions,
   Holding,
@@ -20,7 +20,36 @@ import {
   gainLossColor,
 } from "@/lib/format";
 
+import { useAccount } from "@/lib/useAccount";
+
+import AccountSelector from "@/components/AccountSelector";
 import PriceHistoryChart from "@/components/PriceHistoryChart";
+
+type HoldingDetail = {
+  accountId: string;
+  symbol: string;
+  // Null when the account has none of these shares now.
+  holding: Holding | null;
+  transactions: Transaction[];
+  dividendEvents: DividendEvent[];
+  priceHistory: PriceHistoryPoint[];
+};
+
+async function fetchHoldingIfHeld(
+  accountId: string,
+  symbol: string,
+  token: string
+) {
+  try {
+    return await fetchHolding(accountId, symbol, token);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      return null;
+    }
+
+    throw err;
+  }
+}
 
 type HoldingDetailPageProps = {
   params: Promise<{
@@ -31,97 +60,73 @@ type HoldingDetailPageProps = {
 export default function HoldingDetailPage({
   params,
 }: HoldingDetailPageProps) {
-  const [holding, setHolding] =
-    useState<Holding | null>(null);
+  const {
+    token,
+    accounts,
+    account,
+    selectAccount,
+    error: accountError,
+  } = useAccount();
 
-  const [transactions, setTransactions] =
-    useState<Transaction[]>([]);
-
-  const [accountName, setAccountName] =
-    useState("");
-
-  const [dividendEvents, setDividendEvents] =
-    useState<DividendEvent[]>([]);
-
-  const [priceHistory, setPriceHistory] =
-    useState<PriceHistoryPoint[]>([]);
-
+  const [data, setData] = useState<HoldingDetail | null>(null);
   const [error, setError] = useState("");
 
+  const accountId = account?.id;
+
   useEffect(() => {
-    async function loadHolding() {
-      const token =
-        localStorage.getItem("access_token");
+    if (!accountId) {
+      return;
+    }
 
-      if (!token) {
-        setError("Not logged in.");
-        return;
-      }
+    // Set to false when another account is chosen before this one has loaded.
+    let current = true;
 
+    async function loadHolding(id: string) {
       try {
-        const resolvedParams = await params;
+        const symbol = decodeURIComponent((await params).symbol).toUpperCase();
 
-        const accounts = await fetchAccounts(
-          token
-        );
+        const [holding, transactions, dividendEvents, priceHistory] =
+          await Promise.all([
+            fetchHoldingIfHeld(id, symbol, token),
+            fetchHoldingTransactions(id, symbol, token),
+            fetchDividendEvents(symbol, token),
+            fetchPriceHistory(symbol, token),
+          ]);
 
-        if (accounts.length === 0) {
-          setError("No accounts found.");
-          return;
+        if (current) {
+          setData({
+            accountId: id,
+            symbol,
+            holding,
+            transactions,
+            dividendEvents,
+            priceHistory,
+          });
+          setError("");
         }
-
-        const account = accounts[0];
-
-        setAccountName(account.name);
-
-        const data = await fetchHolding(
-          account.id,
-          resolvedParams.symbol,
-          token
-        );
-
-        setHolding(data);
-
-        const transactionData =
-          await fetchHoldingTransactions(
-            account.id,
-            resolvedParams.symbol,
-            token
-          );
-
-        setTransactions(transactionData);
-
-        const dividendData = await fetchDividendEvents(
-          resolvedParams.symbol,
-          token
-        );
-
-        setDividendEvents(dividendData);
-
-        const priceData = await fetchPriceHistory(
-          resolvedParams.symbol,
-          token
-        );
-
-        setPriceHistory(priceData);
-
       } catch {
-        setError("Failed to load holding.");
+        if (current) {
+          setError("Failed to load holding.");
+        }
       }
     }
 
-    loadHolding();
-  }, [params]);
+    loadHolding(accountId);
 
-  if (error) {
+    return () => {
+      current = false;
+    };
+  }, [accountId, params, token]);
+
+  if (accountError || error) {
     return (
       <main className="p-8 text-red-600">
-        {error}
+        {accountError || error}
       </main>
     );
   }
 
-  if (!holding) {
+  if (!account || data?.accountId !== account.id) {
     return (
       <main className="p-8">
         Loading holding...
@@ -129,69 +134,79 @@ export default function HoldingDetailPage({
     );
   }
 
+  const { holding, transactions, dividendEvents, priceHistory } = data;
+
   return (
     <main className="min-h-screen bg-gray-100 p-8">
       <div className="mb-6">
         <h1 className="text-4xl font-bold">
-          {holding.symbol}
+          {data.symbol}
         </h1>
 
-        <p className="text-gray-600 mt-1">
-          {holding.company}
-        </p>
+        {holding && (
+          <p className="text-gray-600 mt-1">
+            {holding.company}
+          </p>
+        )}
 
-        <p className="text-sm text-gray-500 mt-1">
-          {accountName}
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <DetailCard
-          title="Shares"
-          value={formatNumber(
-            holding.shares,
-            4
-          )}
-        />
-
-        <DetailCard
-          title="Average Cost"
-          value={formatCurrency(
-            holding.average_cost
-          )}
-        />
-
-        <DetailCard
-          title="Current Price"
-          value={formatCurrency(
-            holding.current_price
-          )}
-        />
-
-        <DetailCard
-          title="Market Value"
-          value={formatCurrency(
-            holding.market_value
-          )}
-        />
-
-        <DetailCard
-          title="Cost Basis"
-          value={formatCurrency(
-            holding.total_basis
-          )}
-        />
-
-        <DetailCard
-          title="Gain / Loss"
-          value={formatCurrency(
-            holding.unrealized_gain_loss
-          )}
-          valueClassName={gainLossColor(
-            holding.unrealized_gain_loss
-          )}
+        <AccountSelector
+          accounts={accounts}
+          account={account}
+          onSelect={selectAccount}
         />
       </div>
+
+      {holding ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <DetailCard
+            title="Shares"
+            value={formatNumber(
+              holding.shares,
+              4
+            )}
+          />
+
+          <DetailCard
+            title="Average Cost"
+            value={formatCurrency(
+              holding.average_cost
+            )}
+          />
+
+          <DetailCard
+            title="Current Price"
+            value={formatCurrency(
+              holding.current_price
+            )}
+          />
+
+          <DetailCard
+            title="Market Value"
+            value={formatCurrency(
+              holding.market_value
+            )}
+          />
+
+          <DetailCard
+            title="Cost Basis"
+            value={formatCurrency(
+              holding.total_basis
+            )}
+          />
+
+          <DetailCard
+            title="Gain / Loss"
+            value={formatCurrency(
+              holding.unrealized_gain_loss
+            )}
+            valueClassName={gainLossColor(
+              holding.unrealized_gain_loss
+            )}
+          />
+        </div>
+      ) : (
+        <p>This account doesn&apos;t hold any {data.symbol} shares now.</p>
+      )}
 
       <div className="mt-8">
         <PriceHistoryChart data={priceHistory} />

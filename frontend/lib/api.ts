@@ -1,0 +1,201 @@
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+
+// The API sends decimal numbers as strings, so that they stay exact.
+
+export type LoginResponse = {
+  access_token: string;
+  token_type: string;
+};
+
+export type Account = {
+  id: string;
+  name: string;
+  account_type: string;
+  tax_treatment: "taxable" | "tax_deferred" | "roth" | null;
+  owner_name: string | null;
+  closed_on: string | null;
+  pension_monthly_amount: string | null;
+  pension_starts_on: string | null;
+  created_at: string;
+};
+
+export type DashboardSummary = {
+  total_market_value: string;
+  total_cost_basis: string;
+  total_unrealized_gain_loss: string;
+  monthly_dividend_income: string;
+  quarterly_dividend_income: string;
+  annual_dividend_income: string;
+  holdings_count: number;
+  watchlist_count: number;
+};
+
+export type PerformanceSummary = {
+  current_market_value: string;
+  current_cost_basis: string;
+  current_gain_loss: string;
+  current_gain_loss_percent: string | null;
+  realized_gain_loss: string;
+};
+
+export type RealizedSale = {
+  symbol: string;
+  company: string;
+  sale_date: string;
+  shares: string;
+  proceeds: string;
+  cost_basis: string;
+  realized_gain_loss: string;
+};
+
+export type PortfolioTimelinePoint = {
+  date: string;
+  portfolio_value: string;
+};
+
+export type Holding = {
+  security_id: string;
+  symbol: string;
+  company: string;
+  shares: string;
+  total_basis: string | null;
+  average_cost: string | null;
+  current_price: string | null;
+  market_value: string | null;
+  unrealized_gain_loss: string | null;
+};
+
+export type Transaction = {
+  id: string;
+  account_id: string;
+  security_id: string;
+  type: string;
+  shares: string | null;
+  price: string | null;
+  cash_amount: string | null;
+  transaction_date: string;
+  created_at: string;
+};
+
+export type DividendEvent = {
+  id: string;
+  security_id: string;
+  ex_date: string | null;
+  pay_date: string;
+  amount: string;
+  source_provider: string;
+};
+
+export type PriceHistoryPoint = {
+  security_id: string;
+  price_date: string;
+  price: string;
+  source_provider: string;
+};
+
+export class ApiError extends Error {
+  constructor(public readonly status: number) {
+    super(`Request failed with status ${status}`);
+    this.name = "ApiError";
+  }
+}
+
+async function request<T>(
+  path: string,
+  init: RequestInit
+): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, init);
+
+  if (!response.ok) {
+    throw new ApiError(response.status);
+  }
+
+  return response.json();
+}
+
+function get<T>(path: string, token: string): Promise<T> {
+  return request<T>(path, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export function login(email: string, password: string) {
+  return request<LoginResponse>("/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function fetchAccounts(token: string) {
+  return get<Account[]>("/accounts", token);
+}
+
+export function fetchDashboardSummary(accountId: string, token: string) {
+  return get<DashboardSummary>(
+    `/accounts/${accountId}/dashboard/summary`,
+    token
+  );
+}
+
+export function fetchPerformanceSummary(accountId: string, token: string) {
+  return get<PerformanceSummary>(
+    `/accounts/${accountId}/performance/summary`,
+    token
+  );
+}
+
+export function fetchPerformanceTimeline(accountId: string, token: string) {
+  return get<PortfolioTimelinePoint[]>(
+    `/accounts/${accountId}/performance/timeline`,
+    token
+  );
+}
+
+export function fetchRealizedSales(accountId: string, token: string) {
+  return get<RealizedSale[]>(
+    `/accounts/${accountId}/performance/realized-gains`,
+    token
+  );
+}
+
+export function fetchHoldings(accountId: string, token: string) {
+  return get<Holding[]>(`/accounts/${accountId}/holdings`, token);
+}
+
+export function fetchHolding(
+  accountId: string,
+  symbol: string,
+  token: string
+) {
+  return get<Holding>(
+    `/accounts/${accountId}/holdings/${encodeURIComponent(symbol)}`,
+    token
+  );
+}
+
+export function fetchHoldingTransactions(
+  accountId: string,
+  symbol: string,
+  token: string
+) {
+  return get<Transaction[]>(
+    `/accounts/${accountId}/transactions/symbol/${encodeURIComponent(symbol)}`,
+    token
+  );
+}
+
+export function fetchDividendEvents(symbol: string, token: string) {
+  return get<DividendEvent[]>(
+    `/dividend-events/symbol/${encodeURIComponent(symbol)}`,
+    token
+  );
+}
+
+export function fetchPriceHistory(symbol: string, token: string) {
+  return get<PriceHistoryPoint[]>(
+    `/market-data/history/${encodeURIComponent(symbol)}`,
+    token
+  );
+}
