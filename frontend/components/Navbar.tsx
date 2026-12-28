@@ -26,6 +26,10 @@ export default function Navbar() {
           Holdings
         </Link>
 
+        <Link href="/realized-gains" className="hover:underline">
+          Realized Gains
+        </Link>
+
         <button
           onClick={handleLogout}
           className="bg-black text-white rounded-lg px-4 py-2 text-sm"
