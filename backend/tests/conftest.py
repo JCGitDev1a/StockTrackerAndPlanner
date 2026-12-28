@@ -17,6 +17,7 @@ from app.models import (
     Account,
     AccountPosition,
     DividendEvent,
+    Goal,
     PriceHistory,
     Security,
     Transaction,
@@ -34,6 +35,7 @@ TABLES = [
         Transaction,
         PriceHistory,
         DividendEvent,
+        Goal,
     )
 ]
 

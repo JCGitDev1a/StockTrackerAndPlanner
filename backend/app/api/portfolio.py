@@ -37,7 +37,10 @@ TOTAL_FIELDS = (
 
 @router.get("/summary", response_model=CombinedPortfolioResponse)
 def combined_summary(
-    owner_name: str | None = Query(default=None),
+    owner_name: str | None = Query(
+        default=None,
+        description="Leave blank for accounts without an owner's name.",
+    ),
     account_type: AccountType | None = Query(default=None),
     category: AccountCategory | None = Query(default=None),
     tax_treatment: TaxTreatment | None = Query(default=None),
@@ -49,8 +52,11 @@ def combined_summary(
     query = db.query(Account).filter(Account.user_id == current_user.id)
 
     if owner_name is not None:
+        owner = owner_name.strip().lower()
         query = query.filter(
-            func.lower(Account.owner_name) == owner_name.strip().lower()
+            func.lower(Account.owner_name) == owner
+            if owner
+            else Account.owner_name.is_(None)
         )
 
     if account_type is not None:
